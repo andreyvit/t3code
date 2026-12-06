@@ -12408,5 +12408,12 @@
         "other": ["尝试检查 MCP 服务器 ", ["count"], " 次"]
       }
     ]
+  ],
+  "44c29a3c65d986b9": [
+    "While you speak, ",
+    ["environment"],
+    " sends your audio and vocabulary hints, including project names, to ",
+    ["provider"],
+    "."
   ]
 }

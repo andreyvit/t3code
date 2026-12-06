@@ -14591,5 +14591,12 @@
         "other": ["Próbowano sprawdzić serwery MCP ", ["count"], " razy"]
       }
     ]
+  ],
+  "44c29a3c65d986b9": [
+    "While you speak, ",
+    ["environment"],
+    " sends your audio and vocabulary hints, including project names, to ",
+    ["provider"],
+    "."
   ]
 }

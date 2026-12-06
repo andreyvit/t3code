@@ -21575,5 +21575,12 @@
       }
     ]
   ],
-  "4ffc7bec32e0b867": ["탐색 항목: ", ["total"], "개 중 ", ["enabled"], "개 켜짐"]
+  "4ffc7bec32e0b867": ["탐색 항목: ", ["total"], "개 중 ", ["enabled"], "개 켜짐"],
+  "44c29a3c65d986b9": [
+    "While you speak, ",
+    ["environment"],
+    " sends your audio and vocabulary hints, including project names, to ",
+    ["provider"],
+    "."
+  ]
 }

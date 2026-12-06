@@ -82,6 +82,26 @@ it.each(["cancel", "revoke"])("does not send queued frames after %s", async (act
   await expect(stream.finish()).rejects.toThrow(action === "cancel" ? "cancelled" : "revoked");
 });
 
+it("names the cloud provider on the start command", () => {
+  const socket = new TestSocket();
+  openSpeechStream({
+    url: "wss://environment.test/ws/voice/cloud",
+    options: DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
+    signal: new AbortController().signal,
+    canSend: () => true,
+    onText: vi.fn(),
+    onError: vi.fn(),
+    extraStart: { provider: "openai" },
+    createSocket: () => socket as unknown as WebSocket,
+  });
+  socket.dispatchEvent(new Event("open"));
+  expect(JSON.parse(socket.sent.shift() as string)).toEqual({
+    type: "start",
+    options: DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
+    provider: "openai",
+  });
+});
+
 it("fails on disconnect and times out stalled inference", async () => {
   vi.useFakeTimers();
   try {

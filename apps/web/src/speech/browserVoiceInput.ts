@@ -1,8 +1,9 @@
 import { cloudSpeechLanguages, effectiveSpeechLanguage } from "@t3tools/shared/speech";
 import {
-  requireCloudSpeechKey,
+  getCloudSpeechKeys,
   transcribeCloudPcm,
   getEnvironmentSpeechStatus,
+  getEnvironmentCloudSpeechStreamUrl,
   getEnvironmentSpeechStreamUrl,
   openSpeechStream,
   throwIfVoiceTranscriptionAborted,
@@ -12,12 +13,14 @@ import {
   type VoiceTranscriptionOptions,
 } from "@t3tools/client-runtime/voice-input";
 import type { PreparedConnection } from "@t3tools/client-runtime/connection";
-import type {
-  SpeechTranscriptionOptions,
-  SpeechStreamText,
-  EnvironmentSpeechStatus,
+import {
+  CloudSpeechError,
+  type CloudSpeechModelId,
+  type CloudSpeechProvider,
+  type EnvironmentSpeechStatus,
+  type SpeechStreamText,
+  type SpeechTranscriptionOptions,
 } from "@t3tools/contracts";
-import type { CloudSpeechModelId, CloudSpeechProvider } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
 import { readAppleSpeechLocales, resolveAppleSpeechLocale } from "./appleSpeech";
@@ -90,14 +93,36 @@ export function createBrowserVoiceInputPlatform(input: {
           code: "unavailable",
           message: m(msg("Choose an OpenRouter model in Settings → Voice.")),
         });
-      await runEnvironmentSpeech(
-        requireCloudSpeechKey(input.prepared, input.cloudProvider),
+      const keys = await runEnvironmentSpeech(getCloudSpeechKeys(input.prepared), options);
+      throwIfVoiceTranscriptionAborted(options.signal);
+      if (!keys[input.cloudProvider])
+        throw new VoiceTranscriptionError({
+          code: "unavailable",
+          message: new CloudSpeechError({
+            provider: input.cloudProvider,
+            reason: "missing-key",
+          }).message,
+        });
+      const locale = effectiveSpeechLanguage(cloudSpeechLanguages, recordingOptions.speechLanguage);
+      const batch = { locale, transcribe: transcribeRecording };
+      if (!canStream() || !keys.streaming?.includes(input.cloudProvider)) return batch;
+      const url = await runEnvironmentSpeech(
+        getEnvironmentCloudSpeechStreamUrl(input.prepared),
         options,
       );
-      throwIfVoiceTranscriptionAborted(options.signal);
+      if (!canStream()) return batch;
       return {
-        locale: effectiveSpeechLanguage(cloudSpeechLanguages, recordingOptions.speechLanguage),
+        locale,
         transcribe: transcribeRecording,
+        streaming: openSpeechStream({
+          url,
+          canSend: input.hasAudioConsent,
+          options: recordingOptions,
+          extraStart: { provider: input.cloudProvider, model: input.cloudModel },
+          signal: options.signal,
+          onText: input.onText,
+          onError: (error) => input.onError(error.message),
+        }),
       };
     }
     const status = await runEnvironmentSpeech(getEnvironmentSpeechStatus(input.prepared), options);

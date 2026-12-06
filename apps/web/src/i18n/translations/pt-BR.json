@@ -22750,5 +22750,12 @@
       }
     ]
   ],
-  "4ffc7bec32e0b867": ["Itens de navegação: ", ["enabled"], " de ", ["total"], " ativados"]
+  "4ffc7bec32e0b867": ["Itens de navegação: ", ["enabled"], " de ", ["total"], " ativados"],
+  "44c29a3c65d986b9": [
+    "While you speak, ",
+    ["environment"],
+    " sends your audio and vocabulary hints, including project names, to ",
+    ["provider"],
+    "."
+  ]
 }

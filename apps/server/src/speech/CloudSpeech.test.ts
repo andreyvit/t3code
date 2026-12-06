@@ -1,3 +1,4 @@
+import * as NodeSocket from "@effect/platform-node/NodeSocket";
 import { it } from "@effect/vitest";
 import { DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS, SecretProviderId } from "@t3tools/contracts";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
@@ -23,6 +24,7 @@ it.effect.each(["openai", "xai"] as const)("sends only to %s using its own saved
       Effect.provide(
         CloudSpeech.layer.pipe(
           Layer.provide(FetchHttpClient.layer),
+          Layer.provide(NodeSocket.layerWebSocketConstructor),
           Layer.provide(ServerSettings.ServerSettingsService.layerTest()),
           Layer.provide(
             Layer.mock(SecretResolver.SecretResolver)({
@@ -51,7 +53,12 @@ it.effect.each(["openai", "xai"] as const)("sends only to %s using its own saved
     yield* service.setKey(provider === "openai" ? "xai" : "openai", Redacted.make("other"));
     expect((yield* Effect.flip(transcribe()))._tag).toBe("CloudSpeechError");
     yield* service.setKey(provider, Redacted.make("chosen"));
-    expect(yield* service.configured).toEqual({ openai: true, xai: true, openrouter: false });
+    expect(yield* service.configured).toEqual({
+      openai: true,
+      xai: true,
+      openrouter: false,
+      streaming: ["openai", "xai"],
+    });
     yield* Effect.flip(transcribe(new Uint8Array(3)));
     expect(upstream).not.toHaveBeenCalled();
     expect(yield* transcribe()).toBe("hello");
@@ -102,6 +109,26 @@ it.effect.each(["openai", "xai"] as const)("sends only to %s using its own saved
   }),
 );
 
+it.effect("refuses to stream without a saved key", () =>
+  Effect.gen(function* () {
+    const service = yield* CloudSpeech.CloudSpeech.pipe(
+      Effect.provide(
+        CloudSpeech.layer.pipe(
+          Layer.provide(FetchHttpClient.layer),
+          Layer.provide(NodeSocket.layerWebSocketConstructor),
+          Layer.provide(ServerSettings.ServerSettingsService.layerTest()),
+          Layer.provide(Layer.mock(SecretResolver.SecretResolver)({})),
+        ),
+      ),
+    );
+    expect(
+      yield* Effect.flip(
+        service.startStream("openai", DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS).pipe(Effect.scoped),
+      ),
+    ).toMatchObject({ provider: "openai", reason: "missing-key" });
+  }),
+);
+
 it.effect("uploads to OpenRouter only for a listed exact model, as zero-retention JSON WAV", () =>
   Effect.gen(function* () {
     const upstream = vi.fn<typeof fetch>(async (input) =>
@@ -113,6 +140,7 @@ it.effect("uploads to OpenRouter only for a listed exact model, as zero-retentio
       Effect.provide(
         CloudSpeech.layer.pipe(
           Layer.provide(FetchHttpClient.layer),
+          Layer.provide(NodeSocket.layerWebSocketConstructor),
           Layer.provide(ServerSettings.ServerSettingsService.layerTest()),
           Layer.provide(Layer.mock(SecretResolver.SecretResolver)({})),
         ),

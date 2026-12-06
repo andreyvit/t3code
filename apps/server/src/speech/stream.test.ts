@@ -52,7 +52,9 @@ const withServer = Effect.fn("test.speech.withServer")(function* (
     Effect.gen(function* () {
       const request = yield* HttpServerRequest.HttpServerRequest;
       const socket = yield* request.upgrade;
-      yield* runSpeechSocket(socket, { startStream }).pipe(Effect.scoped);
+      yield* runSpeechSocket(socket, {
+        startStream: (command) => startStream(command.options),
+      }).pipe(Effect.scoped);
       return HttpServerResponse.empty();
     }),
   );

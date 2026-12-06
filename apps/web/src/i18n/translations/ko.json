@@ -21667,5 +21667,12 @@
       }
     ],
     " 활동을 불러올 수 없습니다"
+  ],
+  "44c29a3c65d986b9": [
+    "While you speak, ",
+    ["environment"],
+    " sends your audio and vocabulary hints, including project names, to ",
+    ["provider"],
+    "."
   ]
 }

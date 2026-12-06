@@ -4,18 +4,20 @@ import {
   cancelEnvironmentSpeechModelDownload,
   getCloudSpeechKeys,
   getCloudSpeechModels,
+  getEnvironmentCloudSpeechStreamUrl,
   getEnvironmentSpeechModels,
   getEnvironmentSpeechStatus,
   installEnvironmentSpeechModel,
-  requireCloudSpeechKey,
   selectEnvironmentSpeechModel,
   setCloudSpeechKey,
   transcribeCloudPcm,
   transcribeEnvironmentPcm,
+  transcribeSpeechStream,
   VoiceTranscriptionError,
 } from "@t3tools/client-runtime/voice-input";
 import {
   AuthOrchestrationOperateScope,
+  CloudSpeechError,
   DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
   type CloudSpeechModelId,
   type CloudSpeechProvider,
@@ -165,11 +167,19 @@ function makeEnvironmentTranscriber(
 ) {
   const provider = cloud?.provider;
   const model = cloud?.provider === "openrouter" ? cloud.model : undefined;
+  let streamProvider = false;
   return createEnvironmentTranscriber({
     canSend,
     prepare: async (signal) => {
       if (provider) {
-        await runSpeech(requireCloudSpeechKey(prepared, provider), signal, canSend);
+        const keys = await runSpeech(getCloudSpeechKeys(prepared), signal, canSend);
+        if (!keys[provider]) {
+          throw new VoiceTranscriptionError({
+            code: "unavailable",
+            message: new CloudSpeechError({ provider, reason: "missing-key" }).message,
+          });
+        }
+        streamProvider = Boolean(keys.streaming?.includes(provider));
         return "auto";
       }
       const status = await runSpeech(getEnvironmentSpeechStatus(prepared), signal, canSend);
@@ -197,8 +207,24 @@ function makeEnvironmentTranscriber(
         : "auto";
     },
     decode: async (path) => new Uint8Array(await getNativeVoice().decodeRecording(path)),
-    upload: async (pcm, signal) =>
-      (
+    upload: async (pcm, signal) => {
+      if (provider && streamProvider) {
+        const url = await runSpeech(getEnvironmentCloudSpeechStreamUrl(prepared), signal, canSend);
+        const samples = new Float32Array(
+          pcm.buffer,
+          pcm.byteOffset,
+          pcm.byteLength / Float32Array.BYTES_PER_ELEMENT,
+        );
+        return transcribeSpeechStream({
+          url,
+          options: DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
+          pcm: samples,
+          signal,
+          canSend,
+          extraStart: { provider, model },
+        });
+      }
+      return (
         await runSpeech(
           provider
             ? transcribeCloudPcm(
@@ -218,7 +244,8 @@ function makeEnvironmentTranscriber(
           signal,
           canSend,
         )
-      ).text,
+      ).text;
+    },
   });
 }
 

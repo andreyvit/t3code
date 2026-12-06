@@ -5,6 +5,8 @@ import {
   SPEECH_STREAM_MAX_CHUNK_BYTES,
   SPEECH_STREAM_MAX_QUEUED_BYTES,
   SpeechStreamEvent,
+  type CloudSpeechModelId,
+  type CloudSpeechProvider,
   type SpeechStreamText,
   type SpeechTranscriptionOptions,
 } from "@t3tools/contracts";
@@ -21,6 +23,10 @@ export function openSpeechStream(input: {
   readonly onText: (text: SpeechStreamText) => void;
   readonly onError: (error: Error) => void;
   readonly createSocket?: (url: string) => WebSocket;
+  readonly extraStart?: {
+    readonly provider: CloudSpeechProvider;
+    readonly model?: CloudSpeechModelId;
+  };
 }) {
   input.signal.throwIfAborted();
   const socket = (input.createSocket ?? ((url) => new WebSocket(url)))(input.url);
@@ -83,7 +89,8 @@ export function openSpeechStream(input: {
   };
   socket.addEventListener("open", () => {
     if (!input.canSend()) return fail(translatableError(msg("Voice consent was revoked.")));
-    if (!closed) socket.send(JSON.stringify({ type: "start", options: input.options }));
+    if (!closed)
+      socket.send(JSON.stringify({ type: "start", options: input.options, ...input.extraStart }));
   });
   socket.addEventListener("message", (event) => {
     if (closed) return;
@@ -176,4 +183,28 @@ export function openSpeechStream(input: {
     },
     cancel: abort,
   };
+}
+
+/** Dump already-captured PCM over a live socket (mobile has no tap while recording). */
+export function transcribeSpeechStream(input: {
+  readonly url: string;
+  readonly options: SpeechTranscriptionOptions;
+  readonly pcm: Float32Array;
+  readonly signal: AbortSignal;
+  readonly canSend: () => boolean;
+  readonly extraStart?: {
+    readonly provider: CloudSpeechProvider;
+    readonly model?: CloudSpeechModelId;
+  };
+}): Promise<string> {
+  const stream = openSpeechStream({
+    ...input,
+    onText: () => undefined,
+    onError: () => undefined,
+  });
+  const step = SPEECH_STREAM_MAX_CHUNK_BYTES / Float32Array.BYTES_PER_ELEMENT;
+  for (let offset = 0; offset < input.pcm.length; offset += step) {
+    stream.feed(input.pcm.subarray(offset, offset + step));
+  }
+  return stream.finish();
 }

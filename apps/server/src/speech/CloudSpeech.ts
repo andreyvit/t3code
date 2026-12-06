@@ -113,7 +113,7 @@ function functionBody(audio: ArrayBuffer, language: string, options: SpeechTrans
 
 function aquaBody(audio: ArrayBuffer, language: string) {
   const form = new FormData();
-  form.set("operation", "dictate");
+  // Dictation is the default. Aqua app keys can reject an explicit operation.
   if (language !== "auto") form.set("language", language);
   form.set("audio", new Blob([audio], { type: "audio/wav" }), "dictation.wav");
   return HttpClientRequest.bodyFormData(form);

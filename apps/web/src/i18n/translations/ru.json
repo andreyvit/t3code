@@ -24306,5 +24306,18 @@
     " sends your audio and vocabulary hints, including project names, to ",
     ["provider"],
     "."
+  ],
+  "aa529498c436082c": [
+    "Обновите ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", чтобы использовать диктовку ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
   ]
 }

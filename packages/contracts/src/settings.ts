@@ -418,7 +418,7 @@ export const VoiceTranscriptionDestination = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("cloud"),
     environmentId: EnvironmentId,
-    provider: Schema.Literals(["openai", "xai"]),
+    provider: Schema.Literals(["openai", "xai", "function", "aqua"]),
   }),
   Schema.Struct({
     kind: Schema.Literal("cloud"),
@@ -1438,6 +1438,8 @@ export const CloudSpeechCredentials = Schema.Struct({
   openai: CloudSpeechCredential,
   xai: CloudSpeechCredential,
   openrouter: CloudSpeechCredential,
+  function: Schema.optionalKey(SettingsSecretValue),
+  aqua: Schema.optionalKey(SettingsSecretValue),
 });
 
 export const ServerSettings = Schema.Struct({
@@ -2206,6 +2208,8 @@ export const ServerSettingsPatch = Schema.Struct({
       openai: Schema.optionalKey(SettingsSecretValue),
       xai: Schema.optionalKey(SettingsSecretValue),
       openrouter: Schema.optionalKey(SettingsSecretValue),
+      function: Schema.optionalKey(SettingsSecretValue),
+      aqua: Schema.optionalKey(SettingsSecretValue),
     }),
   ),
   speechModelId: Schema.optionalKey(Schema.String),

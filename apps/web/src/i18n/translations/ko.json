@@ -21674,5 +21674,17 @@
     " sends your audio and vocabulary hints, including project names, to ",
     ["provider"],
     "."
+  ],
+  "aa529498c436082c": [
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " 받아쓰기를 사용하려면 ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "을(를) 업데이트하세요."
   ]
 }

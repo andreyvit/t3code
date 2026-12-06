@@ -22686,5 +22686,18 @@
     " sends your audio and vocabulary hints, including project names, to ",
     ["provider"],
     "."
+  ],
+  "aa529498c436082c": [
+    "Uppdatera ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " för att använda diktering med ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
   ]
 }

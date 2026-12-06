@@ -21300,5 +21300,18 @@
     " sends your audio and vocabulary hints, including project names, to ",
     ["provider"],
     "."
+  ],
+  "aa529498c436082c": [
+    "请更新 ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " 以使用 ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " 听写。"
   ]
 }

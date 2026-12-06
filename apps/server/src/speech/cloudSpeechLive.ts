@@ -8,6 +8,8 @@ import { cloudSpeechLanguages, effectiveSpeechLanguage } from "@t3tools/shared/s
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as Socket from "effect/socket/Socket";
 
 import { speechRecognitionWords } from "./customWords.ts";
@@ -19,8 +21,10 @@ const FRAME_BYTES_24K = (24_000 * 2) / 10;
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
-const jsonFrame = (data: string | Uint8Array): unknown =>
-  JSON.parse(typeof data === "string" ? data : new TextDecoder().decode(data));
+const frameJson = Schema.fromJsonString(Schema.Unknown);
+const decodeFrame = Schema.decodeUnknownOption(frameJson);
+const encodeFrame = Schema.encodeEffect(frameJson);
+const isInvalidAudio = Schema.is(SpeechInvalidAudioError);
 
 const eventType = (event: unknown) => (isRecord(event) ? event.type : undefined);
 
@@ -136,6 +140,7 @@ export const openCloudLiveStream = Effect.fn("CloudSpeech.openLive")(function* (
     headers: { Authorization: `Bearer ${apiKey}` },
   }).pipe(Effect.mapError(unavailable));
   const writer = yield* socket.writer;
+  const writeJson = (value: unknown) => encodeFrame(value).pipe(Effect.flatMap(writer.write));
   const ready = yield* Deferred.make<void, CloudSpeechError>();
   const finished = yield* Deferred.make<string, CloudSpeechError>();
   let latest: SpeechStreamText | null = null;
@@ -145,10 +150,10 @@ export const openCloudLiveStream = Effect.fn("CloudSpeech.openLive")(function* (
     Deferred.done(finished, exit).pipe(Effect.asVoid);
   const failReady = (error: CloudSpeechError) =>
     Deferred.fail(ready, error).pipe(Effect.andThen(complete(Exit.fail(error))));
-  const applyEvent = (event: unknown) => {
+  const applyEvent = Effect.fnUntraced(function* (event: unknown) {
     const message = eventErrorMessage(event);
     if (message)
-      return failReady(
+      return yield* failReady(
         new CloudSpeechError({
           provider,
           reason: /invalid.?api.?key|unauthorized|401|rejected/i.test(message)
@@ -159,43 +164,39 @@ export const openCloudLiveStream = Effect.fn("CloudSpeech.openLive")(function* (
     const type = eventType(event);
     if (type === "session.created") {
       if (provider === "openai")
-        return writer
-          .write(JSON.stringify(openaiSessionUpdate(options)))
-          .pipe(Effect.mapError(unavailable));
+        return yield* writeJson(openaiSessionUpdate(options)).pipe(Effect.mapError(unavailable));
       if (provider === "function")
-        return writer
-          .write(JSON.stringify(functionSessionUpdate(options)))
-          .pipe(Effect.mapError(unavailable));
+        return yield* writeJson(functionSessionUpdate(options)).pipe(Effect.mapError(unavailable));
     }
     if (
       (provider === "openai" || provider === "function") &&
       (type === "session.updated" || type === "transcription_session.updated")
     )
-      return Deferred.succeed(ready, undefined).pipe(Effect.asVoid);
+      return yield* Deferred.succeed(ready, undefined).pipe(Effect.asVoid);
     if (provider === "openai") {
       if (type === "conversation.item.input_audio_transcription.delta") {
         openaiDelta += eventText(event, "delta") ?? "";
         latest = { committed: "", tentative: openaiDelta };
-        return Effect.void;
+        return;
       }
       if (type === "input_audio_buffer.committed") {
         const item = eventText(event, "item_id");
         if (item) openaiItem = item;
-        return Effect.void;
+        return;
       }
       if (type === "conversation.item.input_audio_transcription.completed") {
         const item = eventText(event, "item_id");
-        if (openaiItem && item && item !== openaiItem) return Effect.void;
+        if (openaiItem && item && item !== openaiItem) return;
         const transcript = eventText(event, "transcript") ?? openaiDelta;
         latest = { committed: transcript, tentative: "" };
-        return complete(Exit.succeed(transcript));
+        return yield* complete(Exit.succeed(transcript));
       }
       if (type === "conversation.item.input_audio_transcription.failed")
-        return complete(Exit.fail(unavailable()));
+        return yield* complete(Exit.fail(unavailable()));
     }
     if (provider === "xai") {
       if (type === "transcript.created")
-        return Deferred.succeed(ready, undefined).pipe(Effect.asVoid);
+        return yield* Deferred.succeed(ready, undefined).pipe(Effect.asVoid);
       if (type === "transcript.partial") {
         const text = eventText(event, "text") ?? "";
         const record = isRecord(event) ? event : {};
@@ -203,15 +204,14 @@ export const openCloudLiveStream = Effect.fn("CloudSpeech.openLive")(function* (
           record.is_final === true
             ? { committed: text, tentative: "" }
             : { committed: latest?.committed ?? "", tentative: text };
-        return Effect.void;
+        return;
       }
       if (type === "transcript.done")
-        return complete(Exit.succeed(eventText(event, "text") ?? latest?.committed ?? ""));
+        return yield* complete(Exit.succeed(eventText(event, "text") ?? latest?.committed ?? ""));
     }
     if (provider === "function" && type === "transcript.text.done")
-      return complete(Exit.succeed(eventText(event, "text") ?? latest?.committed ?? ""));
-    return Effect.void;
-  };
+      return yield* complete(Exit.succeed(eventText(event, "text") ?? latest?.committed ?? ""));
+  });
   yield* Effect.forkScoped(
     Effect.gen(function* () {
       const { pull } = yield* socket.reader;
@@ -219,13 +219,10 @@ export const openCloudLiveStream = Effect.fn("CloudSpeech.openLive")(function* (
         const frames = yield* pull;
         for (const frame of frames) {
           if (typeof frame !== "string" && !(frame instanceof Uint8Array)) continue;
-          let event: unknown;
-          try {
-            event = jsonFrame(frame);
-          } catch {
-            continue;
-          }
-          yield* applyEvent(event);
+          const event = decodeFrame(
+            typeof frame === "string" ? frame : new TextDecoder().decode(frame),
+          );
+          if (Option.isSome(event)) yield* applyEvent(event.value);
         }
       }
     }).pipe(
@@ -240,7 +237,7 @@ export const openCloudLiveStream = Effect.fn("CloudSpeech.openLive")(function* (
     }),
   );
   const resampler = provider === "openai" ? new Resample16kTo24k() : undefined;
-  let carry = new Uint8Array(0);
+  let carry: Uint8Array = new Uint8Array(0);
   let revision = 0;
   let fed = false;
   const sendPcm = Effect.fn("CloudSpeech.sendPcm")(function* (samples: Float32Array) {
@@ -251,28 +248,24 @@ export const openCloudLiveStream = Effect.fn("CloudSpeech.openLive")(function* (
       const { frames, carry: rest } = splitFrames(encoded, FRAME_BYTES_24K, carry);
       carry = rest;
       for (const frame of frames) {
-        yield* writer
-          .write(
-            JSON.stringify({
-              type: "input_audio_buffer.append",
-              audio: Buffer.from(frame).toString("base64"),
-            }),
-          )
-          .pipe(Effect.mapError(unavailable));
+        yield* writeJson({
+          type: "input_audio_buffer.append",
+          audio: Buffer.from(frame).toString("base64"),
+        });
       }
       return;
     }
     const encoded = floatToInt16(samples);
     const { frames, carry: rest } = splitFrames(encoded, FRAME_BYTES_16K, carry);
     carry = rest;
-    for (const frame of frames) yield* writer.write(frame).pipe(Effect.mapError(unavailable));
-  });
+    for (const frame of frames) yield* writer.write(frame);
+  }, Effect.mapError(unavailable));
   const stream = {
     feed: Effect.fn("CloudSpeech.feedLive")(function* (bytes: Uint8Array) {
       const pcm = yield* Effect.try({
         try: () => decodeSpeechPcm(bytes),
         catch: (cause) =>
-          cause instanceof SpeechInvalidAudioError
+          isInvalidAudio(cause)
             ? cause
             : new SpeechInvalidAudioError({
                 byteLength: bytes.byteLength,
@@ -287,27 +280,19 @@ export const openCloudLiveStream = Effect.fn("CloudSpeech.openLive")(function* (
       if (resampler) yield* sendPcm(resampler.flush());
       if (carry.byteLength > 0) {
         if (provider === "openai") {
-          yield* writer
-            .write(
-              JSON.stringify({
-                type: "input_audio_buffer.append",
-                audio: Buffer.from(carry).toString("base64"),
-              }),
-            )
-            .pipe(Effect.mapError(unavailable));
+          yield* writeJson({
+            type: "input_audio_buffer.append",
+            audio: Buffer.from(carry).toString("base64"),
+          }).pipe(Effect.mapError(unavailable));
         } else {
           yield* writer.write(carry).pipe(Effect.mapError(unavailable));
         }
         carry = new Uint8Array(0);
       }
       if (!fed) return "";
-      yield* writer
-        .write(
-          JSON.stringify(
-            provider === "xai" ? { type: "audio.done" } : { type: "input_audio_buffer.commit" },
-          ),
-        )
-        .pipe(Effect.mapError(unavailable));
+      yield* writeJson({
+        type: provider === "xai" ? "audio.done" : "input_audio_buffer.commit",
+      }).pipe(Effect.mapError(unavailable));
       return yield* Deferred.await(finished).pipe(
         Effect.timeoutOrElse({
           duration: "2 minutes",

@@ -7,6 +7,7 @@ import {
   SPEECH_STREAM_MAX_CHUNK_BYTES,
   SpeechStreamCommand,
   SPEECH_MAX_OPTIONS_BYTES,
+  type ServerSettingsError,
   type SpeechStreamEvent,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -28,14 +29,15 @@ const SPEECH_SOCKET_IDLE_TIMEOUT = "15 seconds";
 const decodeCommand = Schema.decodeUnknownEffect(Schema.fromJsonString(SpeechStreamCommand));
 const isCloudSpeechError = Schema.is(CloudSpeechError);
 type SpeechStreamStart = Extract<typeof SpeechStreamCommand.Type, { type: "start" }>;
+type LiveSpeechError = SpeechService.SpeechError | CloudSpeechError;
 type LiveSpeechStream = {
   readonly feed: (
     pcm: Uint8Array,
   ) => Effect.Effect<
     { revision: number; text: { committed: string; tentative: string } | null },
-    unknown
+    LiveSpeechError
   >;
-  readonly finish: Effect.Effect<string, unknown>;
+  readonly finish: Effect.Effect<string, LiveSpeechError>;
 };
 
 /** One socket owns one stream. Audio is processed and acknowledged in arrival order. */
@@ -44,7 +46,7 @@ export const runSpeechSocket = Effect.fn("speech.runSocket")(function* (
   speech: {
     readonly startStream: (
       command: SpeechStreamStart,
-    ) => Effect.Effect<LiveSpeechStream, unknown, Scope.Scope>;
+    ) => Effect.Effect<LiveSpeechStream, LiveSpeechError | ServerSettingsError, Scope.Scope>;
   },
 ) {
   const scope = yield* Scope.Scope;

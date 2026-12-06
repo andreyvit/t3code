@@ -172,7 +172,7 @@ it.effect("uploads Function dictation as multipart WAV with keyterms and keeps f
   }),
 );
 
-it.effect("uploads Aqua dictation as multipart audio, omitting auto language and dictionary", () =>
+it.effect("uploads multipart audio using Aqua's default dictation operation", () =>
   Effect.gen(function* () {
     const upstream = vi.fn<typeof fetch>(async () => Response.json({ text: "um hello" }));
     const service = yield* CloudSpeech.CloudSpeech.pipe(
@@ -199,7 +199,7 @@ it.effect("uploads Aqua dictation as multipart audio, omitting auto language and
     expect(String(url)).toBe("https://api.aquavoice.com/v1/dictations");
     expect(new Headers(init?.headers).get("authorization")).toBe("Bearer aqua-key");
     const form = init?.body as FormData;
-    expect(form.get("operation")).toBe("dictate");
+    expect(form.get("operation")).toBeNull();
     expect(form.get("language")).toBeNull();
     expect(form.get("dictionary")).toBeNull();
     expect(form.get("file")).toBeNull();

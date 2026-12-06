@@ -37,6 +37,11 @@ import { decodeSpeechPcm, SpeechInvalidAudioError } from "./SpeechService.ts";
 const endpoints = {
   openai: { url: "https://api.openai.com/v1/audio/transcriptions", model: "gpt-transcribe" },
   xai: { url: "https://api.x.ai/v1/stt", model: "grok-voice-transcribe-2.0" },
+  function: {
+    url: "https://functionvoice.ai/api/v1/audio/transcriptions",
+    model: "function/dictate-1.2",
+  },
+  aqua: { url: "https://api.aquavoice.com/v1/dictations" },
   openrouter: { url: "https://openrouter.ai/api/v1/audio/transcriptions" },
 };
 const OPENROUTER_CATALOG_URL =
@@ -48,10 +53,16 @@ const OpenRouterCatalog = Schema.Struct({
   data: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.optionalKey(Schema.String) })),
 });
 
-function finalizeTranscript(text: string, options: SpeechTranscriptionOptions, language: string) {
+function finalizeTranscript(
+  provider: CloudSpeechProvider,
+  text: string,
+  options: SpeechTranscriptionOptions,
+  language: string,
+) {
   const corrected = applySpeechAliases(text, options.speechCustomWords);
+  const skipFiller = provider === "function" || provider === "aqua";
   return (
-    options.speechRemoveFillerWords
+    !skipFiller && options.speechRemoveFillerWords
       ? removeSpeechFillerWords(corrected, language, options.speechCorrectionWord)
       : corrected
   ).trim();
@@ -84,6 +95,41 @@ function audioBody(
   // xAI ignores options that follow the file part.
   form.set("file", new Blob([audio], { type: "audio/wav" }), "dictation.wav");
   return HttpClientRequest.bodyFormData(form);
+}
+
+function functionBody(audio: ArrayBuffer, language: string, options: SpeechTranscriptionOptions) {
+  const form = new FormData();
+  form.set("model", endpoints.function.model);
+  if (language !== "auto") form.set("language", language);
+  for (const term of speechRecognitionWords(
+    options.speechHints,
+    options.speechCustomWords.map(({ term }) => term),
+  )) {
+    form.append("keyterms[]", term);
+  }
+  form.set("file", new Blob([audio], { type: "audio/wav" }), "dictation.wav");
+  return HttpClientRequest.bodyFormData(form);
+}
+
+function aquaBody(audio: ArrayBuffer, language: string) {
+  const form = new FormData();
+  form.set("operation", "dictate");
+  if (language !== "auto") form.set("language", language);
+  form.set("audio", new Blob([audio], { type: "audio/wav" }), "dictation.wav");
+  return HttpClientRequest.bodyFormData(form);
+}
+
+function transcriptionBody(
+  provider: CloudSpeechProvider,
+  audio: ArrayBuffer,
+  language: string,
+  options: SpeechTranscriptionOptions,
+  model?: string,
+) {
+  if (provider === "openrouter") return openRouterBody(model!, audio, language);
+  if (provider === "aqua") return aquaBody(audio, language);
+  if (provider === "function") return functionBody(audio, language, options);
+  return audioBody(provider, audio, language, options);
 }
 
 function openRouterBody(model: string, audio: ArrayBuffer, language: string) {
@@ -141,10 +187,12 @@ export const layer = Layer.effect(
       Effect.map((value) => value.cloudSpeechCredentials),
     );
     const configured = credentials.pipe(
-      Effect.map(({ openai, xai, openrouter }) => ({
+      Effect.map(({ openai, xai, openrouter, function: functionKey, aqua }) => ({
         openai: Boolean(openai),
         xai: Boolean(xai),
         openrouter: Boolean(openrouter),
+        function: Boolean(functionKey),
+        aqua: Boolean(aqua),
         streaming: [...CLOUD_SPEECH_STREAMING_PROVIDERS],
       })),
     );
@@ -222,9 +270,7 @@ export const layer = Layer.effect(
         const audio = wave(samples);
         const request = HttpClientRequest.post(endpoints[provider].url).pipe(
           HttpClientRequest.bearerToken(Redacted.make(key)),
-          provider === "openrouter"
-            ? openRouterBody(model!, audio, language)
-            : audioBody(provider, audio, language, options),
+          transcriptionBody(provider, audio, language, options, model),
         );
         const unavailable = () => new CloudSpeechError({ provider, reason: "unavailable" });
         // A catalog fetch or vault lookup may have outlived the credential it started with.
@@ -250,12 +296,12 @@ export const layer = Layer.effect(
         const { text } = yield* HttpClientResponse.schemaBodyJson(
           EnvironmentSpeechTranscriptionResult,
         )(response).pipe(Effect.mapError(unavailable));
-        return finalizeTranscript(text, options, language);
+        return finalizeTranscript(provider, text, options, language);
       },
       (effect, provider) =>
         effect.pipe(
           Effect.timeoutOrElse({
-            duration: "2 minutes",
+            duration: provider === "aqua" ? "4 minutes" : "2 minutes",
             orElse: () => Effect.fail(new CloudSpeechError({ provider, reason: "unavailable" })),
           }),
         ),
@@ -288,7 +334,9 @@ export const layer = Layer.effect(
       );
       return {
         feed: live.feed,
-        finish: live.finish.pipe(Effect.map((text) => finalizeTranscript(text, options, language))),
+        finish: live.finish.pipe(
+          Effect.map((text) => finalizeTranscript(provider, text, options, language)),
+        ),
       };
     });
     const startStream: CloudSpeech["Service"]["startStream"] = Effect.fn("CloudSpeech.startStream")(

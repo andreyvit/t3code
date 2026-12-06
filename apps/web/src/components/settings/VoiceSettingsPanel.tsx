@@ -164,13 +164,11 @@ function CloudSpeechLogo({ provider }: { provider: CloudSpeechProvider }) {
         iconClassName="size-4"
       />
     );
-  return (
-    <ProviderPackageIcon
-      icon={provider === "openrouter" ? openRouterIcon : xaiIcon}
-      aria-hidden
-      className="size-4 shrink-0"
-    />
-  );
+  if (provider === "openrouter")
+    return <ProviderPackageIcon icon={openRouterIcon} aria-hidden className="size-4 shrink-0" />;
+  if (provider === "xai")
+    return <ProviderPackageIcon icon={xaiIcon} aria-hidden className="size-4 shrink-0" />;
+  return <AudioLinesIcon aria-hidden className="size-4 shrink-0" />;
 }
 const formatSize = (bytes: number) => `${Math.round(bytes / 1024 / 1024)} MB`;
 const SHORTCUT_MODES: Record<VoiceShortcutMode, { label: string | Msg; hint: string }> = {

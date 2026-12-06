@@ -21733,5 +21733,17 @@
     " sends your audio and vocabulary hints, including project names, to ",
     ["provider"],
     "."
+  ],
+  "aa529498c436082c": [
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " の音声入力を使うには ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " を更新してください。"
   ]
 }

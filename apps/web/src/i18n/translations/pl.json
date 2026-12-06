@@ -24378,5 +24378,18 @@
     " sends your audio and vocabulary hints, including project names, to ",
     ["provider"],
     "."
+  ],
+  "aa529498c436082c": [
+    "Zaktualizuj ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " aby korzystać z dyktowania ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
   ]
 }

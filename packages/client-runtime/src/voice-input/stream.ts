@@ -25,7 +25,7 @@ export function openSpeechStream(input: {
   readonly createSocket?: (url: string) => WebSocket;
   readonly extraStart?: {
     readonly provider: CloudSpeechProvider;
-    readonly model?: CloudSpeechModelId;
+    readonly model?: CloudSpeechModelId | undefined;
   };
 }) {
   input.signal.throwIfAborted();
@@ -194,7 +194,7 @@ export function transcribeSpeechStream(input: {
   readonly canSend: () => boolean;
   readonly extraStart?: {
     readonly provider: CloudSpeechProvider;
-    readonly model?: CloudSpeechModelId;
+    readonly model?: CloudSpeechModelId | undefined;
   };
 }): Promise<string> {
   const stream = openSpeechStream({

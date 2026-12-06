@@ -21,7 +21,11 @@ function rewriteConstructor(port: number) {
       const make = yield* Socket.WebSocketConstructor;
       return (url, options) => {
         const parsed = new URL(url);
-        if (parsed.hostname === "api.openai.com" || parsed.hostname === "api.x.ai") {
+        if (
+          parsed.hostname === "api.openai.com" ||
+          parsed.hostname === "api.x.ai" ||
+          parsed.hostname === "functionvoice.ai"
+        ) {
           parsed.protocol = "ws:";
           parsed.host = `127.0.0.1:${port}`;
         }
@@ -31,7 +35,7 @@ function rewriteConstructor(port: number) {
   ).pipe(Layer.provide(NodeSocket.layerWebSocketConstructor));
 }
 
-it.live.each(["openai", "xai"] as const)(
+it.live.each(["openai", "xai", "function"] as const)(
   "streams PCM to %s and returns the finalized transcript",
   (provider) =>
     Effect.gen(function* () {
@@ -53,21 +57,31 @@ it.live.each(["openai", "xai"] as const)(
       let audioFrames = 0;
       hub.on("connection", (socket) => {
         setImmediate(() => {
-          if (provider === "openai") socket.send(JSON.stringify({ type: "session.created" }));
+          if (provider === "openai" || provider === "function")
+            socket.send(JSON.stringify({ type: "session.created" }));
           if (provider === "xai") socket.send(JSON.stringify({ type: "transcript.created" }));
         });
         socket.on("message", (data, binary) => {
+          if (binary) {
+            audioFrames += 1;
+            return;
+          }
+          const event = JSON.parse(String(data));
           if (provider === "xai") {
-            if (binary) {
-              audioFrames += 1;
-              return;
-            }
-            const event = JSON.parse(String(data));
             if (event.type === "audio.done")
               socket.send(JSON.stringify({ type: "transcript.done", text: "hello world" }));
             return;
           }
-          const event = JSON.parse(String(data));
+          if (provider === "function") {
+            if (event.type === "session.update") {
+              expect(event.session.sample_rate).toBe(16_000);
+              expect(event.session.language).toBe("en");
+              socket.send(JSON.stringify({ type: "session.updated" }));
+            }
+            if (event.type === "input_audio_buffer.commit")
+              socket.send(JSON.stringify({ type: "transcript.text.done", text: "hello world" }));
+            return;
+          }
           if (event.type === "session.update") {
             expect(event.session.audio.input.turn_detection).toBeNull();
             expect(event.session.audio.input.format).toEqual({ type: "audio/pcm", rate: 24_000 });

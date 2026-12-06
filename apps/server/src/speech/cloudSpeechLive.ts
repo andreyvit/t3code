@@ -66,6 +66,19 @@ function openaiSessionUpdate(options: SpeechTranscriptionOptions) {
   };
 }
 
+function functionSessionUpdate(options: SpeechTranscriptionOptions) {
+  const language = effectiveSpeechLanguage(cloudSpeechLanguages, options.speechLanguage);
+  const terms = keyTerms(options);
+  return {
+    type: "session.update",
+    session: {
+      sample_rate: 16_000,
+      ...(language !== "auto" ? { language } : {}),
+      ...(terms.length > 0 ? { keyterms: terms } : {}),
+    },
+  };
+}
+
 function xaiStreamUrl(options: SpeechTranscriptionOptions) {
   const language = effectiveSpeechLanguage(cloudSpeechLanguages, options.speechLanguage);
   const url = new URL("wss://api.x.ai/v1/stt");
@@ -88,6 +101,8 @@ function xaiStreamUrl(options: SpeechTranscriptionOptions) {
 
 function liveUrl(provider: CloudSpeechStreamingProvider, options: SpeechTranscriptionOptions) {
   if (provider === "openai") return "wss://api.openai.com/v1/realtime?intent=transcription";
+  if (provider === "function")
+    return "wss://functionvoice.ai/api/v1/audio/transcriptions?model=function/dictate-1.2";
   return xaiStreamUrl(options);
 }
 
@@ -142,13 +157,22 @@ export const openCloudLiveStream = Effect.fn("CloudSpeech.openLive")(function* (
         }),
       );
     const type = eventType(event);
-    if (provider === "openai") {
-      if (type === "session.created")
+    if (type === "session.created") {
+      if (provider === "openai")
         return writer
           .write(JSON.stringify(openaiSessionUpdate(options)))
           .pipe(Effect.mapError(unavailable));
-      if (type === "session.updated" || type === "transcription_session.updated")
-        return Deferred.succeed(ready, undefined).pipe(Effect.asVoid);
+      if (provider === "function")
+        return writer
+          .write(JSON.stringify(functionSessionUpdate(options)))
+          .pipe(Effect.mapError(unavailable));
+    }
+    if (
+      (provider === "openai" || provider === "function") &&
+      (type === "session.updated" || type === "transcription_session.updated")
+    )
+      return Deferred.succeed(ready, undefined).pipe(Effect.asVoid);
+    if (provider === "openai") {
       if (type === "conversation.item.input_audio_transcription.delta") {
         openaiDelta += eventText(event, "delta") ?? "";
         latest = { committed: "", tentative: openaiDelta };
@@ -184,6 +208,8 @@ export const openCloudLiveStream = Effect.fn("CloudSpeech.openLive")(function* (
       if (type === "transcript.done")
         return complete(Exit.succeed(eventText(event, "text") ?? latest?.committed ?? ""));
     }
+    if (provider === "function" && type === "transcript.text.done")
+      return complete(Exit.succeed(eventText(event, "text") ?? latest?.committed ?? ""));
     return Effect.void;
   };
   yield* Effect.forkScoped(
@@ -278,7 +304,7 @@ export const openCloudLiveStream = Effect.fn("CloudSpeech.openLive")(function* (
       yield* writer
         .write(
           JSON.stringify(
-            provider === "openai" ? { type: "input_audio_buffer.commit" } : { type: "audio.done" },
+            provider === "xai" ? { type: "audio.done" } : { type: "input_audio_buffer.commit" },
           ),
         )
         .pipe(Effect.mapError(unavailable));

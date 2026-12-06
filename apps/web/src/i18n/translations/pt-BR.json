@@ -22757,5 +22757,18 @@
     " sends your audio and vocabulary hints, including project names, to ",
     ["provider"],
     "."
+  ],
+  "aa529498c436082c": [
+    "Atualize ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " para usar o ditado do ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
   ]
 }

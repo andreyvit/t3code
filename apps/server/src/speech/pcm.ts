@@ -35,7 +35,7 @@ export function wave(samples: Float32Array) {
 
 /** Linear resample 16 kHz → 24 kHz across chunk boundaries (OpenAI Realtime PCM). */
 export class Resample16kTo24k {
-  private hold = new Float32Array(0);
+  private hold: Float32Array = new Float32Array(0);
   private phase = 0;
 
   push(chunk: Float32Array): Float32Array {

@@ -12,11 +12,33 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.log10
+import kotlin.math.sqrt
 
 internal interface PcmOutput : AutoCloseable {
   suspend fun write(buffer: ByteArray, count: Int)
   fun finish()
   fun verifyConsumed()
+}
+
+internal object DiscardingPcmOutput : PcmOutput {
+  override suspend fun write(buffer: ByteArray, count: Int) = Unit
+  override fun finish() = Unit
+  override fun verifyConsumed() = Unit
+  override fun close() = Unit
+}
+
+internal fun rmsDb(buffer: ByteArray, count: Int): Double {
+  val samples = count / 2
+  if (samples == 0) return -160.0
+  var energy = 0.0
+  for (i in 0 until count step 2) {
+    val sample = ((buffer[i].toInt() and 255) or (buffer[i + 1].toInt() shl 8)).toShort()
+    val normalized = sample / 32768.0
+    energy += normalized * normalized
+  }
+  val rms = sqrt(energy / samples)
+  return if (rms == 0.0) -160.0 else 20 * log10(rms)
 }
 
 private suspend fun replayPcm(file: File, output: PcmOutput) {

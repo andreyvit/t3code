@@ -31,7 +31,8 @@ internal class LivePcmCapture(
   private val source: PcmCaptureSource,
   val file: File,
   private val output: PcmOutput,
-  private val clock: TimeSource = TimeSource.Monotonic
+  private val clock: TimeSource = TimeSource.Monotonic,
+  private val onChunk: ((ByteArray, Double) -> Unit)? = null
 ) {
   @Volatile private var worker: Job? = null
   private val completion = CompletableDeferred<Result<Unit>>()
@@ -149,6 +150,7 @@ internal class LivePcmCapture(
           peak = maxOf(peak, abs(sample.toInt()))
         }
         metering = if (peak == 0) -160.0 else 20 * log10(peak / 32768.0)
+        onChunk?.invoke(buffer.copyOf(count), rmsDb(buffer, count))
       }
     }
   }

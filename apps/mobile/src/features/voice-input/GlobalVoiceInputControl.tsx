@@ -190,10 +190,16 @@ function EdgeDictationPill(props: {
             {phase === "recording" ? (
               <>
                 <CompactVoiceWaveform audioLevels={voice.audioLevels} />
-                <DictationElapsedTime
-                  className="text-foreground-muted"
-                  seconds={voice.elapsedSeconds}
-                />
+                {voice.hearingHint ? (
+                  <Text className="text-xs text-foreground-muted" numberOfLines={1}>
+                    {gt({ context: "voice input, no microphone signal" })`Can't hear you`}
+                  </Text>
+                ) : (
+                  <DictationElapsedTime
+                    className="text-foreground-muted"
+                    seconds={voice.elapsedSeconds}
+                  />
+                )}
                 <Pressable
                   accessibilityLabel={gt`Finish dictation`}
                   accessibilityRole="button"

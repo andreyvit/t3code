@@ -78,6 +78,7 @@ export function ScheduledTaskPromptField(props: {
             <ComposerDictationStatus
               audioLevels={voice.audioLevels}
               elapsedSeconds={voice.elapsedSeconds}
+              hearingHint={voice.hearingHint}
               phase={voice.state.phase}
               presentation={presentation}
             />

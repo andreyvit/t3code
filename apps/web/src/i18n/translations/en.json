@@ -15953,14 +15953,6 @@
     " with dictation access to continue."
   ],
   "1d33877ef8ea3559": "Retry loading API key",
-  "ac17621b48da9bb1": [
-    "Update ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " to use OpenRouter dictation."
-  ],
   "d7acad5dde4c1d1b": "Checking for an API key…",
   "8257030da7a4ad4e": "Model",
   "e3202f9db28aaf1c": [

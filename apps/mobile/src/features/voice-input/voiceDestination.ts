@@ -15,10 +15,12 @@ import {
   getCloudSpeechKeys,
   getCloudSpeechModels,
   getEnvironmentCloudSpeechStreamUrl,
+  getEnvironmentSpeechStreamUrl,
   transcribeCloudPcm,
   getEnvironmentSpeechStatus,
   transcribeEnvironmentPcm,
   transcribeSpeechStream,
+  openSpeechStream,
   VoiceTranscriptionError,
 } from "@t3tools/client-runtime/voice-input";
 import { FetchHttpClient, type HttpClient } from "effect/http";
@@ -147,7 +149,7 @@ function environmentTranscriber(
 ) {
   const provider = cloud?.provider;
   const model = cloud?.provider === "openrouter" ? cloud.model : undefined;
-  let streamProvider = false;
+  let streamKind: "cloud" | "environment" | null = null;
   return createEnvironmentTranscriber({
     canSend,
     prepare: async (signal) => {
@@ -158,7 +160,7 @@ function environmentTranscriber(
             code: "unavailable",
             message: new CloudSpeechError({ provider, reason: "missing-key" }).message,
           });
-        streamProvider = Boolean(keys.streaming?.includes(provider));
+        streamKind = keys.streaming?.includes(provider) ? "cloud" : null;
         return "auto";
       }
       const status = await runSpeech(getEnvironmentSpeechStatus(prepared), signal, canSend);
@@ -173,6 +175,8 @@ function environmentTranscriber(
             ),
           ),
         });
+      streamKind =
+        status.supportsStreaming || status.supportsBufferedStreaming ? "environment" : null;
       return status.languages
         ? effectiveSpeechLanguage(
             {
@@ -183,6 +187,25 @@ function environmentTranscriber(
           )
         : "auto";
     },
+    connectStream: async (signal) => {
+      if (!streamKind) return null;
+      const url = await runSpeech(
+        streamKind === "cloud"
+          ? getEnvironmentCloudSpeechStreamUrl(prepared)
+          : getEnvironmentSpeechStreamUrl(prepared),
+        signal,
+        canSend,
+      );
+      return openSpeechStream({
+        url,
+        options: DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
+        signal,
+        canSend,
+        extraStart: streamKind === "cloud" && provider ? { provider, model } : undefined,
+        onText: () => undefined,
+        onError: () => undefined,
+      });
+    },
     decode: (uri) => {
       if (!native?.decodeRecording)
         throw new VoiceTranscriptionError({
@@ -192,7 +215,7 @@ function environmentTranscriber(
       return native.decodeRecording(uri);
     },
     upload: async (pcm, signal) => {
-      if (provider && streamProvider) {
+      if (provider && streamKind === "cloud") {
         const url = await runSpeech(getEnvironmentCloudSpeechStreamUrl(prepared), signal, canSend);
         const samples = new Float32Array(
           pcm.buffer,

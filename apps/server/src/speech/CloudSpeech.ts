@@ -41,7 +41,6 @@ const endpoints = {
     url: "https://functionvoice.ai/api/v1/audio/transcriptions",
     model: "function/dictate-1.2",
   },
-  aqua: { url: "https://api.aquavoice.com/v1/dictations" },
   openrouter: { url: "https://openrouter.ai/api/v1/audio/transcriptions" },
 };
 const OPENROUTER_CATALOG_URL =
@@ -60,7 +59,7 @@ function finalizeTranscript(
   language: string,
 ) {
   const corrected = applySpeechAliases(text, options.speechCustomWords);
-  const skipFiller = provider === "function" || provider === "aqua";
+  const skipFiller = provider === "function";
   return (
     !skipFiller && options.speechRemoveFillerWords
       ? removeSpeechFillerWords(corrected, language, options.speechCorrectionWord)
@@ -111,14 +110,6 @@ function functionBody(audio: ArrayBuffer, language: string, options: SpeechTrans
   return HttpClientRequest.bodyFormData(form);
 }
 
-function aquaBody(audio: ArrayBuffer, language: string) {
-  const form = new FormData();
-  // Dictation is the default. Aqua app keys can reject an explicit operation.
-  if (language !== "auto") form.set("language", language);
-  form.set("audio", new Blob([audio], { type: "audio/wav" }), "dictation.wav");
-  return HttpClientRequest.bodyFormData(form);
-}
-
 function transcriptionBody(
   provider: CloudSpeechProvider,
   audio: ArrayBuffer,
@@ -127,7 +118,6 @@ function transcriptionBody(
   model?: string,
 ) {
   if (provider === "openrouter") return openRouterBody(model!, audio, language);
-  if (provider === "aqua") return aquaBody(audio, language);
   if (provider === "function") return functionBody(audio, language, options);
   return audioBody(provider, audio, language, options);
 }
@@ -187,12 +177,11 @@ export const layer = Layer.effect(
       Effect.map((value) => value.cloudSpeechCredentials),
     );
     const configured = credentials.pipe(
-      Effect.map(({ openai, xai, openrouter, function: functionKey, aqua }) => ({
+      Effect.map(({ openai, xai, openrouter, function: functionKey }) => ({
         openai: Boolean(openai),
         xai: Boolean(xai),
         openrouter: Boolean(openrouter),
         function: Boolean(functionKey),
-        aqua: Boolean(aqua),
         streaming: [...CLOUD_SPEECH_STREAMING_PROVIDERS],
       })),
     );
@@ -301,7 +290,7 @@ export const layer = Layer.effect(
       (effect, provider) =>
         effect.pipe(
           Effect.timeoutOrElse({
-            duration: provider === "aqua" ? "4 minutes" : "2 minutes",
+            duration: "2 minutes",
             orElse: () => Effect.fail(new CloudSpeechError({ provider, reason: "unavailable" })),
           }),
         ),

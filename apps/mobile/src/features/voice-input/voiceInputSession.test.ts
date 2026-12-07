@@ -17,6 +17,12 @@ vi.mock("expo-audio", () => ({
   setAudioModeAsync: audio.setMode,
   setIsAudioActiveAsync: audio.setActive,
 }));
+vi.mock("expo-haptics", () => ({
+  ImpactFeedbackStyle: { Soft: "soft", Light: "light" },
+  NotificationFeedbackType: { Warning: "warning" },
+  impactAsync: async () => {},
+  notificationAsync: async () => {},
+}));
 
 import {
   createVoiceInputTarget,
@@ -239,6 +245,26 @@ describe("global voice input", () => {
       expect(keepAwake).toHaveBeenCalledTimes(2);
       session.dispose();
       expect(releaseKeepAwake).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("hints when the microphone stays silent at the start of a recording", async () => {
+    vi.useFakeTimers();
+    try {
+      let sample: VoiceRecordingSample = { durationMillis: 0, metering: -100 };
+      const { session } = createSession({ sampleRecording: () => sample });
+      await session.start(
+        createVoiceInputTarget("first", () => "first", vi.fn(), { start: 5, end: 5 }),
+      );
+      expect(session.getSnapshot().hearingHint).toBe(false);
+      sample = { durationMillis: 3_000, metering: -80 };
+      vi.advanceTimersByTime(50);
+      expect(session.getSnapshot().hearingHint).toBe(true);
+      sample = { durationMillis: 3_100, metering: 0 };
+      vi.advanceTimersByTime(50);
+      expect(session.getSnapshot().hearingHint).toBe(false);
     } finally {
       vi.useRealTimers();
     }

@@ -9,9 +9,11 @@ import {
 } from "@t3tools/client-runtime/voice-input";
 
 import { m } from "../../i18n/messages";
+import { playDictationHaptic } from "./dictationHaptics";
 import { normalizeVoiceInputDecibels, VOICE_WAVEFORM_SAMPLE_COUNT } from "./voiceInputMetering";
 
-const VOICE_METERING_INTERVAL_MS = 80;
+const VOICE_METERING_INTERVAL_MS = 50;
+const HEARING_HINT_AFTER_MS = 3_000;
 const IDLE_STATE: VoiceInputState = { phase: "idle", error: null, errorAction: null };
 const SILENT_LEVELS: ReadonlyArray<number> = Array<number>(VOICE_WAVEFORM_SAMPLE_COUNT).fill(0);
 
@@ -27,6 +29,7 @@ export type VoiceInputSnapshot = {
   readonly ownerKey: string | null;
   readonly label: string | null;
   readonly elapsedSeconds: number;
+  readonly hearingHint: boolean;
   readonly focusedOwners: ReadonlySet<string>;
 };
 
@@ -77,10 +80,12 @@ export class VoiceInputSession {
     ownerKey: null,
     label: null,
     elapsedSeconds: 0,
+    hearingHint: false,
     focusedOwners: new Set(),
   };
   private readonly listeners = new Set<() => void>();
   private audioLevels = SILENT_LEVELS;
+  private heardSpeech = false;
   private releaseKeepAwake: (() => void) | null = null;
   private meteringInterval: ReturnType<typeof setInterval> | null = null;
 
@@ -146,11 +151,15 @@ export class VoiceInputSession {
   private handleStateChange(state: VoiceInputState): void {
     const previousPhase = this.snapshot.state.phase;
     let elapsedSeconds = this.snapshot.elapsedSeconds;
+    let hearingHint = this.snapshot.hearingHint;
     if (state.phase !== previousPhase) {
+      playDictationHaptic(previousPhase, state.phase);
       if (previousPhase === "recording") this.stopRecordingActivity();
       if (capturesAudio(state.phase)) {
         if (this.audioLevels.some((level) => level !== 0)) this.setAudioLevels(SILENT_LEVELS);
         elapsedSeconds = 0;
+        hearingHint = false;
+        this.heardSpeech = false;
       }
     }
     this.publish({
@@ -159,6 +168,7 @@ export class VoiceInputSession {
       ownerKey: this.ownerKey,
       label: this.label,
       elapsedSeconds,
+      hearingHint,
     });
     if (state.phase === "recording" && previousPhase !== "recording") {
       this.startRecordingActivity();
@@ -166,6 +176,7 @@ export class VoiceInputSession {
   }
 
   private startRecordingActivity(): void {
+    this.heardSpeech = false;
     this.releaseKeepAwake = this.dependencies.keepAwake();
     this.sampleRecording();
     this.meteringInterval = setInterval(() => this.sampleRecording(), VOICE_METERING_INTERVAL_MS);
@@ -184,6 +195,7 @@ export class VoiceInputSession {
     if (!sample) return;
 
     const level = normalizeVoiceInputDecibels(sample.metering);
+    if (level > 0) this.heardSpeech = true;
     if (level !== 0 || this.audioLevels.some((sample) => sample !== 0)) {
       this.setAudioLevels([...this.audioLevels.slice(1), level]);
     }
@@ -192,8 +204,12 @@ export class VoiceInputSession {
       VOICE_RECORDING_LIMIT_SECONDS,
       Math.max(0, Math.floor(sample.durationMillis / 1_000)),
     );
-    if (elapsedSeconds !== this.snapshot.elapsedSeconds) {
-      this.publish({ ...this.snapshot, elapsedSeconds });
+    const hearingHint = !this.heardSpeech && sample.durationMillis >= HEARING_HINT_AFTER_MS;
+    if (
+      elapsedSeconds !== this.snapshot.elapsedSeconds ||
+      hearingHint !== this.snapshot.hearingHint
+    ) {
+      this.publish({ ...this.snapshot, elapsedSeconds, hearingHint });
     }
   }
 

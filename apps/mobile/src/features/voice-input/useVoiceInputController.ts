@@ -69,6 +69,7 @@ export function useVoiceInputController(input: {
     state,
     audioLevels: global.audioLevels,
     elapsedSeconds: global.elapsedSeconds,
+    hearingHint: global.hearingHint,
     isBusy,
     freezesEditor: isBusy,
     blocksSubmission: isBusy,

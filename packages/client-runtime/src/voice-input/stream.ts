@@ -185,7 +185,7 @@ export function openSpeechStream(input: {
   };
 }
 
-/** Dump already-captured PCM over a live socket (mobile has no tap while recording). */
+/** Dump already-captured PCM over a live socket when the client had no tap while recording. */
 export function transcribeSpeechStream(input: {
   readonly url: string;
   readonly options: SpeechTranscriptionOptions;

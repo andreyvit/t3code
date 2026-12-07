@@ -25,9 +25,12 @@ class T3VoiceTranscriptionModule : Module() {
   private val lock = Any()
   private var operation: Pair<Int, Job>? = null
   private val recorders = ConcurrentHashMap<String, LiveVoiceRecorder>()
+  private val pcmRecorders = ConcurrentHashMap<String, LivePcmRecorder>()
 
   override fun definition() = ModuleDefinition {
     Name("T3VoiceTranscription")
+
+    Function("allowHapticsDuringRecording") { }
 
     defineDecodeRecording()
 
@@ -90,6 +93,7 @@ class T3VoiceTranscriptionModule : Module() {
 
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
       defineLiveRecorder()
+      defineLivePcmRecorder()
     }
 
     AsyncFunction("cancel") { id: Int, promise: Promise ->
@@ -102,6 +106,7 @@ class T3VoiceTranscriptionModule : Module() {
 
     OnDestroy {
       recorders.values.toList().forEach { it.sharedObjectDidRelease() }
+      pcmRecorders.values.toList().forEach { it.sharedObjectDidRelease() }
       scope.cancel()
     }
   }
@@ -110,7 +115,19 @@ class T3VoiceTranscriptionModule : Module() {
     AsyncFunction("decodeRecording").Coroutine { uri: String ->
       val context = requireNotNull(appContext.reactContext)
       withContext(Dispatchers.IO) {
-        require(android.net.Uri.parse(uri).scheme == "file") { "Expected a local recording." }
+        val parsed = android.net.Uri.parse(uri)
+        require(parsed.scheme == "file") { "Expected a local recording." }
+        val path = parsed.path ?: error("Expected a local recording.")
+        if (path.endsWith(".pcm")) {
+          val file = java.io.File(path)
+          requireCompleteAudio(file.length() > 0 && file.length() % 2 == 0L) {
+            "The recording did not contain complete audio samples."
+          }
+          requireCompleteAudio(file.length() <= 16000L * 2 * 301) {
+            "Recording exceeds five minutes."
+          }
+          return@withContext file.readBytes()
+        }
         withRecordedPcm(context, uri) { pcm ->
           requireCompleteAudio(pcm.length() <= 16000L * 2 * 301) {
             "Recording exceeds five minutes."
@@ -143,6 +160,33 @@ class T3VoiceTranscriptionModule : Module() {
         recorder.setInput(uid)
       }
       Function("cancelInputSelection") { recorder: LiveVoiceRecorder ->
+        recorder.cancelInputSelection()
+      }
+    }
+  }
+
+  private fun ModuleDefinitionBuilder.defineLivePcmRecorder() {
+    Class(LivePcmRecorder::class) {
+      Constructor {
+        check(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+        LivePcmRecorder(requireNotNull(appContext.reactContext), appContext, scope) {
+          pcmRecorders.remove(it)
+        }.also { pcmRecorders[it.id] = it }
+      }
+      Property("uri") { recorder -> recorder.uri }
+      AsyncFunction("prepareToRecordAsync") Coroutine { recorder: LivePcmRecorder ->
+        withContext(Dispatchers.IO) { recorder.prepare() }
+      }
+      Function("record") { recorder: LivePcmRecorder, options: Map<String, Double> ->
+        recorder.record(options["forDuration"] ?: 300.0)
+      }
+      AsyncFunction("stop") Coroutine { recorder: LivePcmRecorder -> recorder.stop() }
+      Function("getStatus") { recorder: LivePcmRecorder -> recorder.status() }
+      Function("getAvailableInputs") { recorder: LivePcmRecorder -> recorder.inputs() }
+      AsyncFunction("setInput") Coroutine { recorder: LivePcmRecorder, uid: String ->
+        recorder.setInput(uid)
+      }
+      Function("cancelInputSelection") { recorder: LivePcmRecorder ->
         recorder.cancelInputSelection()
       }
     }

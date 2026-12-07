@@ -252,7 +252,7 @@ const WaveformBar = memo(function WaveformBar(props: {
   );
 });
 
-const COMPACT_WAVEFORM_BAR_COUNT = 8;
+const COMPACT_WAVEFORM_BAR_COUNT = 16;
 const COMPACT_WAVEFORM_BAR_HEIGHT = 14;
 
 export const CompactVoiceWaveform = memo(function CompactVoiceWaveform(props: {
@@ -438,9 +438,11 @@ export function ComposerDictationError(props: {
 export function ComposerDictationStatus(props: {
   readonly audioLevels: SharedValue<ReadonlyArray<number>>;
   readonly elapsedSeconds: number;
+  readonly hearingHint?: boolean;
   readonly phase: VoiceInputPhase;
   readonly presentation: VoiceComposerPresentation;
 }) {
+  const gt = useGT();
   const recording = props.phase === "recording";
   const waveformStyle = useAnimatedStyle(() => ({
     opacity: withTiming(recording ? 1 : 0, DICTATION_TIMING),
@@ -463,7 +465,16 @@ export function ComposerDictationStatus(props: {
           style={waveformStyle}
         >
           <VoiceWaveform audioLevels={props.audioLevels} />
-          <DictationElapsedTime className="text-foreground-muted" seconds={props.elapsedSeconds} />
+          {props.hearingHint ? (
+            <Text className="text-xs text-foreground-muted" numberOfLines={1}>
+              {gt({ context: "voice input, no microphone signal" })`Can't hear you`}
+            </Text>
+          ) : (
+            <DictationElapsedTime
+              className="text-foreground-muted"
+              seconds={props.elapsedSeconds}
+            />
+          )}
         </Animated.View>
         <Animated.View className="absolute inset-0 justify-center px-2" style={labelStyle}>
           <Text className="text-center text-sm text-foreground-muted" numberOfLines={1}>

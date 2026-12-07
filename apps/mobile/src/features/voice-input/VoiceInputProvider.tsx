@@ -24,6 +24,7 @@ import {
   type VoiceTranscriber,
 } from "@t3tools/client-runtime/voice-input";
 import { createLazyVoiceRecorder } from "./lazyVoiceRecorder";
+import { allowHapticsDuringRecording, createLivePcmRecorder } from "./livePcmRecorder";
 import { VOICE_WAVEFORM_SAMPLE_COUNT } from "./voiceInputMetering";
 import { VoiceInputSession } from "./voiceInputSession";
 import { createVoiceRecordingPermission } from "./voiceRecordingPermission";
@@ -95,7 +96,7 @@ export const voiceInputAtom = Atom.make((get) => {
     create: (destination) =>
       destination === "local"
         ? createVoiceRecorder(VOICE_RECORDING_OPTIONS)
-        : new AudioModule.AudioRecorder(VOICE_RECORDING_OPTIONS),
+        : (createLivePcmRecorder() ?? new AudioModule.AudioRecorder(VOICE_RECORDING_OPTIONS)),
     onStatus: (status: RecordingStatus) => {
       session.controller.handleRecorderStatus({
         isFinished: status.isFinished,
@@ -145,6 +146,7 @@ export const voiceInputAtom = Atom.make((get) => {
         const builtInMicFirst =
           Platform.OS === "ios" && recordingMicrophoneOrder?.[0]?.kind === "builtIn";
         await activateAudioSession(token, { allowBluetoothRecording: !builtInMicFirst });
+        allowHapticsDuringRecording();
       } catch (error) {
         await releaseAudioSession(token).catch(() => {});
         throw error;

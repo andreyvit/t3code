@@ -8,26 +8,18 @@ export const CloudSpeechApiKey = TrimmedNonEmptyString.check(
   Schema.isPattern(/^(?![a-z][a-z\d+.-]*:\/\/)[!-~]+$/i),
 );
 
-export const CloudSpeechProvider = Schema.Literals([
-  "openai",
-  "xai",
-  "function",
-  "aqua",
-  "openrouter",
-]);
+export const CloudSpeechProvider = Schema.Literals(["openai", "xai", "function", "openrouter"]);
 export type CloudSpeechProvider = typeof CloudSpeechProvider.Type;
 export const CLOUD_SPEECH_LABELS = {
   openai: "OpenAI",
   xai: "Grok Voice Transcribe",
   function: "Function",
-  aqua: "Aqua Voice",
   openrouter: "OpenRouter",
 } as const;
 export const CLOUD_SPEECH_PROVIDER_NAMES = {
   openai: "OpenAI",
   xai: "xAI",
   function: "Function",
-  aqua: "Aqua Voice",
   openrouter: "OpenRouter",
 } as const;
 /** Providers whose public API accepts live PCM. Older servers omit `streaming` on CloudSpeechKeys. */
@@ -43,7 +35,6 @@ export const CloudSpeechKeys = Schema.Struct({
   xai: Schema.Boolean,
   openrouter: Schema.optionalKey(Schema.Boolean),
   function: Schema.optionalKey(Schema.Boolean),
-  aqua: Schema.optionalKey(Schema.Boolean),
   /** Providers this environment can stream; omitted on servers that only accept a finished clip. */
   streaming: Schema.optionalKey(Schema.Array(CloudSpeechProvider)),
 });
